@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.services.base import BaseModuleService
+from app.services.base import BaseModuleService, find_row, next_id
 from app.store import store
 
 
@@ -27,15 +27,16 @@ class MilestoneService(BaseModuleService):
         except (ValueError, TypeError):
             return 0
 
-    def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+    def _create_entry(
+        self, values: dict[str, Any], rows: list[dict[str, Any]]
+    ) -> tuple[dict[str, Any] | None, list[str]]:
         missing = [
             field for field in self.REQUIRED_FIELDS
             if not str(values.get(field) or "").strip()
         ]
         if missing:
             return None, missing
-        rows = store.rows(self.MODULE)
-        entry = {"id": max((int(row.get("id", 0)) for row in rows), default=0) + 1}
+        entry = {"id": next_id(rows)}
         entry.update({field: values.get(field) for field in self.LIST_FIELDS})
         entry["偏差天数"] = self._calc_deviation(
             str(values.get("计划日期", "")), str(values.get("实际日期", ""))
@@ -46,8 +47,14 @@ class MilestoneService(BaseModuleService):
         rows.append(entry)
         return entry, []
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        entry = store.find(self.MODULE, entry_id)
+    def _run_action(
+        self,
+        entry_id: int,
+        action: str,
+        rows: list[dict[str, Any]],
+        values: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any] | None, str]:
+        entry = find_row(rows, entry_id)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
         target = self.ACTION_RULES.get(action)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.services.base import BaseModuleService
+from app.services.base import BaseModuleService, find_row
 from app.store import store
 
 
@@ -43,8 +43,14 @@ class CompletionService(BaseModuleService):
             else "存在异常或未完成项，暂不可移交",
         }
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        entry = store.find(self.MODULE, entry_id)
+    def _run_action(
+        self,
+        entry_id: int,
+        action: str,
+        rows: list[dict[str, Any]],
+        values: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any] | None, str]:
+        entry = find_row(rows, entry_id)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
         target = self.ACTION_RULES.get(action)

@@ -86,9 +86,31 @@
       </form>
     </div>
 
+    <div v-if="pendingAction" class="modal-backdrop" data-testid="action-modal">
+      <form class="modal" @submit.prevent="submitAction">
+        <h3>{{ pendingAction.action }} · {{ meta.entity }} #{{ pendingAction.row.id }}</h3>
+        <p class="page-desc">{{ pendingAction.row.合同编号 ? `合同 ${pendingAction.row.合同编号}` : meta.name }}</p>
+        <label v-for="input in pendingAction.inputs" :key="input.field" class="create-field">
+          <span>{{ input.label }}</span>
+          <input
+            v-model="actionValues[input.field]"
+            :data-testid="`action-input-${input.field}`"
+            :placeholder="input.placeholder"
+          />
+        </label>
+        <div class="page-actions">
+          <button class="btn" type="button" @click="pendingAction = null">取消</button>
+          <button class="btn primary" data-testid="submit-action" type="submit" :disabled="acting">
+            {{ acting ? '提交中…' : `确认${pendingAction.action}` }}
+          </button>
+        </div>
+      </form>
+    </div>
+
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
+      <span v-else-if="successMessage" class="success-text" data-testid="action-message">{{ successMessage }}</span>
     </footer>
   </section>
 </template>
@@ -115,6 +137,14 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const pendingAction = ref<{
+  action: string
+  row: EntryRow
+  inputs: { label: string; field: string; placeholder?: string }[]
+} | null>(null)
+const actionValues = ref<Record<string, string>>({})
+const acting = ref(false)
+const successMessage = ref('')
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -167,12 +197,38 @@ async function submitCreate() {
 
 async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
+  successMessage.value = ''
+  const inputs = meta.actionInputs?.[action] ?? []
+  if (inputs.length) {
+    actionValues.value = Object.fromEntries(inputs.map((input) => [input.field, '']))
+    pendingAction.value = { action, row, inputs }
+    return
+  }
+  await submitActionWith(action, row, {})
+}
+
+async function submitAction() {
+  if (!pendingAction.value) return
+  await submitActionWith(
+    pendingAction.value.action,
+    pendingAction.value.row,
+    { ...actionValues.value },
+  )
+}
+
+async function submitActionWith(action: string, row: EntryRow, values: Record<string, string>) {
+  acting.value = true
+  errorMessage.value = ''
   try {
-    const result = await applyAction(meta.key, Number(row.id), action)
+    const result = await applyAction(meta.key, Number(row.id), action, values)
     if (!result.ok) throw new Error(result.message)
+    pendingAction.value = null
     await reload()
+    successMessage.value = result.message
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
+  } finally {
+    acting.value = false
   }
 }
 

@@ -1,7 +1,7 @@
 """模块服务基类：共享查询、登记、动作和统计骨架，业务差异留在各模块文件。"""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Iterable
 
 from app.store import store
 
@@ -45,18 +45,19 @@ class BaseModuleService:
         return store.find(self.MODULE, entry_id)
 
     def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
-        with store.edit(self.MODULE):
-            return self._create_entry(values)
+        with store.edit(self.MODULE) as records:
+            return self._create_entry(values, records[self.MODULE])
 
-    def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+    def _create_entry(
+        self, values: dict[str, Any], rows: list[dict[str, Any]]
+    ) -> tuple[dict[str, Any] | None, list[str]]:
         missing = [
             field for field in self.REQUIRED_FIELDS
             if not str(values.get(field) or "").strip()
         ]
         if missing:
             return None, missing
-        rows = store.rows(self.MODULE)
-        entry = {"id": max((int(row.get("id", 0)) for row in rows), default=0) + 1}
+        entry = {"id": next_id(rows)}
         entry.update({field: values.get(field) for field in self.LIST_FIELDS})
         entry["status"] = self.STATUS_ORDER[0]
         entry["pending"] = True
@@ -64,12 +65,21 @@ class BaseModuleService:
         rows.append(entry)
         return entry, []
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        with store.edit(self.MODULE):
-            return self._run_action(entry_id, action)
+    def run_action(
+        self, entry_id: int, action: str, values: dict[str, Any] | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
+        with store.edit(self.MODULE) as records:
+            return self._run_action(entry_id, action, records[self.MODULE], values or {})
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        entry = store.find(self.MODULE, entry_id)
+    def _run_action(
+        self,
+        entry_id: int,
+        action: str,
+        rows: list[dict[str, Any]],
+        values: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any] | None, str]:
+        values = values or {}
+        entry = find_row(rows, entry_id)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
         target = self.ACTION_RULES.get(action)
@@ -103,3 +113,11 @@ class BaseModuleService:
             "by_status": by_status,
             "abnormal": sum(1 for row in rows if row.get("abnormal")),
         }
+
+
+def next_id(rows: Iterable[dict[str, Any]]) -> int:
+    return max((int(row.get("id", 0)) for row in rows), default=0) + 1
+
+
+def find_row(rows: Iterable[dict[str, Any]], entry_id: int) -> dict[str, Any] | None:
+    return next((row for row in rows if row["id"] == entry_id), None)

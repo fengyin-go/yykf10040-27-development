@@ -19,6 +19,8 @@ export type ModuleMeta = {
   actionTargets: Record<string, string>
   hold?: { action: string; source: string; match_field: string; source_status: string; message: string } | null
   metrics: string[]
+  /** 动作需要现场填写的参数，例如返库数量、原号、结算方式。 */
+  actionInputs?: Record<string, { label: string; field: string; placeholder?: string }[]>
 }
 
 export type PageResult = {
